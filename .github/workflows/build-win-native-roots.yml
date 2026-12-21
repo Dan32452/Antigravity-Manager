@@ -39,6 +39,9 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
+      - name: Run am-core onboarding unit test
+        run: cargo test -p am-core sync_vscode_extension_onboarding
+
       - name: Build and stage am CLI sidecar
         run: node scripts/prepare-sidecar.mjs --target x86_64-pc-windows-msvc
 
@@ -69,8 +72,8 @@ jobs:
       - name: Publish pre-release on fork
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: win-native-roots-v0.0.23
-          name: Antigravity Manager v0.0.23 (Windows Native Root CA Patch)
+          tag_name: win-native-roots-v0.0.23-p2
+          name: Antigravity Manager v0.0.23-p2 (Windows Native Root CA + Clean agy Switch)
           prerelease: true
           make_latest: false
           files: |

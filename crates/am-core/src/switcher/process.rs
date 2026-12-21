@@ -612,6 +612,96 @@ impl SwitchEngine {
         Self::invalidate_active_hosts_cache();
     }
 
+    /// 判定标准 VS Code（非 Antigravity IDE）是否正在运行
+    pub(super) fn is_vscode_running() -> bool {
+        let mut sys = System::new();
+        Self::refresh_processes_minimal(&mut sys, false);
+
+        for (pid, process) in sys.processes() {
+            let name = process.name().to_string_lossy().to_lowercase();
+            let exe = process
+                .exe()
+                .map(|p| p.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let cmd = process
+                .cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_lowercase())
+                .collect::<Vec<_>>()
+                .join(" ");
+
+            if Self::is_manager_or_tools_process(pid.as_u32(), &name, &exe, &cmd)
+                || Self::is_helper_process(&name, &cmd, &exe)
+                || exe.contains("antigravity")
+            {
+                continue;
+            }
+
+            #[cfg(target_os = "windows")]
+            if name == "code.exe" {
+                return true;
+            }
+
+            #[cfg(target_os = "macos")]
+            if exe.contains("visual studio code.app")
+                || (name == "electron" && exe.contains("/code.app/"))
+            {
+                return true;
+            }
+
+            #[cfg(target_os = "linux")]
+            if name == "code" || exe.ends_with("/code") {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 终止正在运行的 agy / agy.exe 后端进程（排除管理器自身），避免热写凭据时触发
+    /// `loadCodeAssist: context canceled` 导致扩展回退到降级 UI
+    pub(super) fn kill_running_agy_processes() -> usize {
+        let mut sys = System::new();
+        Self::refresh_processes_minimal(&mut sys, false);
+
+        let mut killed = 0usize;
+        for (pid, process) in sys.processes() {
+            let name = process.name().to_string_lossy().to_lowercase();
+            let exe = process
+                .exe()
+                .map(|p| p.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let cmd = process
+                .cmd()
+                .iter()
+                .map(|s| s.to_string_lossy().to_lowercase())
+                .collect::<Vec<_>>()
+                .join(" ");
+
+            if Self::is_manager_or_tools_process(pid.as_u32(), &name, &exe, &cmd) {
+                continue;
+            }
+
+            if name == "agy.exe"
+                || name == "agy"
+                || exe.ends_with("\\agy.exe")
+                || exe.ends_with("/agy")
+            {
+                let pid_u32 = pid.as_u32();
+                tracing::info!(
+                    "[CLI] Stopping running agy process PID {} for clean credential reload",
+                    pid_u32
+                );
+                Self::force_kill_pid(pid_u32);
+                killed += 1;
+            }
+        }
+
+        if killed > 0 {
+            Self::invalidate_active_hosts_cache();
+        }
+        killed
+    }
+
     /// 从当前运行中的主进程按严格白名单采集需要保留的启动参数（如 `--remote-debugging-port`、`--user-data-dir`）
     fn collect_inherited_launch_args(app_name: &str) -> Vec<String> {
         let is_ide = app_name.contains("IDE");
